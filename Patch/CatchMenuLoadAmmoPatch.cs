@@ -1,16 +1,16 @@
-﻿using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Reflection;
 using BetterAmmoLoadingList.Enums;
 using BetterAmmoLoadingList.Models;
+using BetterAmmoLoadingList.Utils;
 using EFT;
-using EFT.Builds;
 using EFT.InventoryLogic;
 using EFT.UI;
 using HarmonyLib;
-using BetterAmmoLoadingList.Utils;
-using SPT.Reflection.Patching;
+using SPTushonka.Reflection.Patching;
 using UnityEngine;
+using AmmoCounts = Il2CppSystem.Collections.Generic.Dictionary<string, int>;
 
 namespace BetterAmmoLoadingList.Patch
 {
@@ -18,319 +18,123 @@ namespace BetterAmmoLoadingList.Patch
     {
         protected override MethodBase GetTargetMethod()
         {
-            return AccessTools.Constructor(typeof(LoadMagContextInteractions), [
-                typeof(Magazine),
-                typeof(ItemContext),
+            return AccessTools.Constructor(typeof(LoadAmmoContextInteractions), [
+                typeof(AmmoCounts),
                 typeof(ItemUiContext)
             ]);
         }
-        
+
         [PatchPostfix]
-        public static void Postfix(LoadMagContextInteractions __instance, Magazine magazine, ItemContext itemContext, ItemUiContext uiContext)
+        public static void Postfix(LoadAmmoContextInteractions __instance, AmmoCounts __0)
         {
-            if(!SettingsModel.Instance.GlobalEnable.Value)
+            var settings = SettingsModel.Instance;
+            if (!settings.GlobalEnable.Value || __instance.TryCast<LoadMagContextInteractions>() == null)
                 return;
-            
-            IEftSession session = PlayerHelper.GetSession();
-            MagBuildsStorage magazineBuildsStorage = session?.MagBuildsStorage;
 
-            if (magazineBuildsStorage == null)
-            {
+            var compatibleAmmo = __0;
+            var builds = PlayerHelper.GetSession()?.MagBuildsStorage;
+            var interactions = __instance._dynamicInteractions;
+            if (compatibleAmmo == null || compatibleAmmo.Count == 0)
                 return;
-            }
-            
-            var ammoListRaw = uiContext.FindCompatibleAmmo(magazine).ToList();
-
-            if (ammoListRaw.Count == 0)
+            if (builds == null || interactions == null || interactions.Count == 0)
             {
+                BetterAmmoLoadingListPlugin.logger.LogWarning(
+                    $"Load Ammo menu: template storage available={builds != null}, entries={interactions?.Count ?? 0}, compatible={compatibleAmmo.Count}.");
                 return;
             }
-            
-            __instance._dynamicInteractions.Clear();
-            
-            
-            
-            var ammoWithData = ammoListRaw
-                .Select(pair => new
-                {
-                    Pair = pair,
-                    Ammo = magazineBuildsStorage.GetAmmoTemplate(pair.Key)
-                })
-                .Where(x => x.Ammo != null)
-                .ToList();
 
-            switch (SettingsModel.Instance.StatAmmo.Value)
+            var entries = new List<(string Id, DynamicContextInteraction Interaction, string AmmoId, AmmoTemplate Ammo, int Count)>();
+            var enumerator = interactions.GetEnumerator();
+            while (enumerator.MoveNext())
             {
-                case StatAmmoType.PenetrationPower:
+                var entry = enumerator.Current;
+                string ammoId = entry.Key;
+                bool found = compatibleAmmo.TryGetValue(ammoId, out int count);
+                if (!found)
                 {
-                    int maxPen = ammoWithData.Max(x => x.Ammo.PenetrationPower);
-                    int minPen = ammoWithData.Min(x => x.Ammo.PenetrationPower);
-
-                    //Standard sort as ascending
-                    var ammoList = ammoWithData.OrderBy(x => x.Ammo.PenetrationPower);
-            
-                    //If we toggle in Descending, do another order
-                    if (SettingsModel.Instance.SortOrder.Value == SortOrderType.Descending)
-                    {
-                        ammoList = ammoWithData.OrderByDescending(x => x.Ammo.PenetrationPower);
-                    }
-            
-                    foreach (var entry in ammoList)
-                    {
-                        var pair = entry.Pair;
-
-                        string ammoType = pair.Key;
-
-                        __instance._hasCompatibleAmmo = true;
-
-                        AmmoTemplate ammoData = magazineBuildsStorage.GetAmmoTemplate(ammoType);
-
-                        string penetrateValue = GetPenetrationValue(ammoData, minPen, maxPen);
-                        
-                        string ammoTextItem = "";
-                        if (SettingsModel.Instance.ShowAllStats.Value)
-                        {
-                            string speedValue = GetSpeedValue(ammoData);
-                            string damageValue = GetDamageValue(ammoData);
-                            ammoTextItem = $"<b><color=#C6C4B2>{LocalizedName(ammoType)}</color> <color=#ADB8BC>({pair.Value})</color>{GetWrapText()}<color=#ADB8BC>{damageValue}</color>{penetrateValue}<color=#ADB8BC>{speedValue}</color></b>";
-                        }
-                        else
-                        {
-                            ammoTextItem = $"<b><color=#C6C4B2>{LocalizedName(ammoType)}</color> <color=#ADB8BC>({pair.Value})</color>{penetrateValue}</b>";
-                        }
-                        var callback = new LoadMagContextInteractions.CG_Ctor
-                        {
-                            LoadMagContextInteractions = __instance,
-                            ammoType = ammoType
-                        };
-                        __instance.method_2(ammoType, ammoTextItem, callback.method_0);
-                    }
-
-                    break;
+                    ammoId = entry.Value.Id;
+                    found = ammoId != null && compatibleAmmo.TryGetValue(ammoId, out count);
                 }
-                case StatAmmoType.Damage:
-                {
-                    int maxDamage = ammoWithData.Max(x => x.Ammo.Damage);
-                    int minDamage = ammoWithData.Min(x => x.Ammo.Damage);
-
-                    //Standard sort as ascending
-                    var ammoList = ammoWithData.OrderBy(x => x.Ammo.Damage);
-            
-                    //If we toggle in Descending, do another order
-                    if (SettingsModel.Instance.SortOrder.Value == SortOrderType.Descending)
-                    {
-                        ammoList = ammoWithData.OrderByDescending(x => x.Ammo.Damage);
-                    }
-            
-                    foreach (var entry in ammoList)
-                    {
-                        var pair = entry.Pair;
-
-                        string ammoType = pair.Key;
-
-                        __instance._hasCompatibleAmmo = true;
-
-                        AmmoTemplate ammoData = magazineBuildsStorage.GetAmmoTemplate(ammoType);
-
-                        string damageValue = GetDamageValue(ammoData, minDamage, maxDamage);
-
-                        string ammoTextItem = "";
-                        if (SettingsModel.Instance.ShowAllStats.Value)
-                        {
-                            string speedValue = GetSpeedValue(ammoData);
-                            string penetrateValue = GetPenetrationValue(ammoData);
-                            ammoTextItem = $"<b><color=#C6C4B2>{LocalizedName(ammoType)}</color> <color=#ADB8BC>({pair.Value})</color>{GetWrapText()}{damageValue}<color=#ADB8BC>{penetrateValue}</color><color=#ADB8BC>{speedValue}</color></b>";
-                        }
-                        else
-                        {
-                            ammoTextItem = $"<b><color=#C6C4B2>{LocalizedName(ammoType)}</color> <color=#ADB8BC>({pair.Value})</color>{damageValue}</b>";
-                        }
-
-                        var callback = new LoadMagContextInteractions.CG_Ctor
-                        {
-                            LoadMagContextInteractions = __instance,
-                            ammoType = ammoType
-                        };
-                        __instance.method_2(ammoType, ammoTextItem, callback.method_0);
-                    }
-
-                    break;
-                }
-                case StatAmmoType.VelocitySpeed:
-                {
-                    int maxSpeed = ammoWithData.Max(x => (int)x.Ammo.InitialSpeed);
-                    int minSpeed = ammoWithData.Min(x => (int)x.Ammo.InitialSpeed);
-
-                    //Standard sort as ascending
-                    var ammoList = ammoWithData.OrderBy(x => x.Ammo.InitialSpeed);
-            
-                    //If we toggle in Descending, do another order
-                    if (SettingsModel.Instance.SortOrder.Value == SortOrderType.Descending)
-                    {
-                        ammoList = ammoWithData.OrderByDescending(x => x.Ammo.InitialSpeed);
-                    }
-            
-                    foreach (var entry in ammoList)
-                    {
-                        var pair = entry.Pair;
-
-                        string ammoType = pair.Key;
-
-                        __instance._hasCompatibleAmmo = true;
-
-                        AmmoTemplate ammoData = magazineBuildsStorage.GetAmmoTemplate(ammoType);
-
-                        string speedValue = GetSpeedValue(ammoData, minSpeed, maxSpeed);
-
-                        string ammoTextItem = "";
-                        if (SettingsModel.Instance.ShowAllStats.Value)
-                        {
-                            string damageValue = GetDamageValue(ammoData);
-                            string penetrateValue = GetPenetrationValue(ammoData);
-                            ammoTextItem = $"<b><color=#C6C4B2>{LocalizedName(ammoType)}</color> <color=#ADB8BC>({pair.Value})</color>{GetWrapText()}<color=#ADB8BC>{damageValue}</color><color=#ADB8BC>{penetrateValue}</color>{speedValue}</b>";
-                        }
-                        else
-                        {
-                            ammoTextItem = $"<b><color=#C6C4B2>{LocalizedName(ammoType)}</color> <color=#ADB8BC>({pair.Value})</color>{speedValue}</b>";
-                        }
-
-                        var callback = new LoadMagContextInteractions.CG_Ctor
-                        {
-                            LoadMagContextInteractions = __instance,
-                            ammoType = ammoType
-                        };
-                        __instance.method_2(ammoType, ammoTextItem, callback.method_0);
-                    }
-
-                    break;
-                }
+                var ammo = found
+                    ? builds.GetAmmoTemplate(new MongoID(ammoId))
+                    : null;
+                entries.Add((entry.Key, entry.Value, ammoId, ammo, count));
             }
-        }
 
-        private static string GetPenetrationValue(AmmoTemplate ammo, int minPen, int maxPen)
-        {
-            if (SettingsModel.Instance.ColorGradient.Value)
+            var stat = settings.StatAmmo.Value;
+            var known = entries.Where(entry => entry.Ammo != null).ToList();
+            if (known.Count == 0)
             {
-                if (ammo?.PenetrationPower != null)
-                {
-                    int penValue = ammo?.PenetrationPower ?? 0;
-                    float t = (maxPen == minPen) ? 1f : (penValue - minPen) / (float)(maxPen - minPen);
-                    t = Mathf.Clamp(t, 0f, 1f);
-
-                    var colorHex = GetColorGradient(t);
-                    return $" <color={colorHex}>[{penValue}]</color>";
-                }
-
-                return "";
+                BetterAmmoLoadingListPlugin.logger.LogWarning(
+                    $"Load Ammo menu: no matching ammo templates for {interactions.Count} entries and {compatibleAmmo.Count} compatible types.");
+                return;
             }
 
-            return GetPenetrationValue(ammo);
-        }
-        
-        private static string GetDamageValue(AmmoTemplate ammo, int minDamage, int maxDamage)
-        {
-            if (SettingsModel.Instance.ColorGradient.Value)
+            float min = known.Min(entry => GetStat(entry.Ammo, stat));
+            float max = known.Max(entry => GetStat(entry.Ammo, stat));
+            var sorted = settings.SortOrder.Value == SortOrderType.Descending
+                ? known.OrderByDescending(entry => GetStat(entry.Ammo, stat))
+                : known.OrderBy(entry => GetStat(entry.Ammo, stat));
+
+            // Reuse the game's entries so loading callbacks, icons and availability stay intact.
+            var reordered = sorted.Select(entry => (
+                entry.Id,
+                entry.Interaction,
+                Label: FormatLabel(entry.AmmoId, entry.Count, entry.Ammo, settings, stat, min, max)
+            )).ToList();
+
+            interactions.Clear();
+            foreach (var entry in reordered)
             {
-                if (ammo?.Damage != null)
-                {
-                    int damageValue = ammo?.Damage ?? 0;
-                    float t = (maxDamage == minDamage) ? 1f : (damageValue - minDamage) / (float)(maxDamage - minDamage);
-                    t = Mathf.Clamp(t, 0f, 1f);
-            
-                    var colorHex = GetColorGradient(t);
-                    return $" <color={colorHex}>[{damageValue}]</color>";
-                }
-
-                return "";
+                entry.Interaction.Key = entry.Label;
+                interactions.Add(entry.Id, entry.Interaction);
             }
 
-            return GetDamageValue(ammo);
+            foreach (var entry in entries.Where(entry => entry.Ammo == null))
+                interactions.Add(entry.Id, entry.Interaction);
         }
-        
-        private static string GetSpeedValue(AmmoTemplate ammo, int minSpeed, int maxSpeed)
+
+        private static float GetStat(AmmoTemplate ammo, StatAmmoType stat)
         {
-            if (SettingsModel.Instance.ColorGradient.Value)
+            return stat switch
             {
-                if (ammo?.InitialSpeed != null)
-                {
-                    float speedValue = ammo?.InitialSpeed ?? 0;
-                    string formattedValue = speedValue + " " + "m/s".Localized();
-                    float t = (maxSpeed == minSpeed) ? 1f : (speedValue - minSpeed) / (float)(maxSpeed - minSpeed);
-                    t = Mathf.Clamp(t, 0f, 1f);
-            
-                    var colorHex = GetColorGradient(t);
-                    return $" <color={colorHex}>[{formattedValue}]</color>";
-                }
-            }
-
-            return GetSpeedValue(ammo);
+                StatAmmoType.Damage => ammo.Damage,
+                StatAmmoType.VelocitySpeed => ammo.InitialSpeed,
+                _ => ammo.PenetrationPower
+            };
         }
 
-        /// <summary>
-        /// Get speed ammo without formatting color
-        /// </summary>
-        /// <param name="ammo"></param>
-        /// <returns></returns>
-        private static string GetSpeedValue(AmmoTemplate ammo)
+        private static string FormatLabel(string id, int count, AmmoTemplate ammo, SettingsModel settings,
+            StatAmmoType selectedStat, float min, float max)
         {
-            if (ammo?.InitialSpeed != null)
-            {
-                string formattedValue = ammo.InitialSpeed + " " + "m/s".Localized();
-                    
-                return $" [{formattedValue}]";
-            }
-            return "";
-        }
-        
-        /// <summary>
-        /// Get damage ammo without formatting color
-        /// </summary>
-        /// <param name="ammo"></param>
-        /// <returns></returns>
-        private static string GetDamageValue(AmmoTemplate ammo)
-        {
-            if (ammo?.Damage != null)
-            {
-                return $" [{ammo.Damage}]";
-            }
+            string name = new MongoID(id).LocalizedName();
+            string label = $"<b><color=#C6C4B2>{name}</color> <color=#ADB8BC>({count})</color>";
+            if (!settings.ShowAllStats.Value)
+                return label + FormatStat(selectedStat, ammo, settings, selectedStat, min, max) + "</b>";
 
-            return "";
-        }
-        
-        /// <summary>
-        /// Get penetration power ammo without formatting color
-        /// </summary>
-        /// <param name="ammo"></param>
-        /// <returns></returns>
-        private static string GetPenetrationValue(AmmoTemplate ammo)
-        {
-            if (ammo?.PenetrationPower != null)
-            {
-                return $" [{ammo.PenetrationPower}]";
-            }
+            if (settings.IsWrapText.Value)
+                label += "\n";
 
-            return "";
+            return label
+                + FormatStat(StatAmmoType.Damage, ammo, settings, selectedStat, min, max)
+                + FormatStat(StatAmmoType.PenetrationPower, ammo, settings, selectedStat, min, max)
+                + FormatStat(StatAmmoType.VelocitySpeed, ammo, settings, selectedStat, min, max)
+                + "</b>";
         }
 
-        private static string LocalizedName(string itemTemplateId)
+        private static string FormatStat(StatAmmoType stat, AmmoTemplate ammo, SettingsModel settings,
+            StatAmmoType selectedStat, float min, float max)
         {
-            return new MongoID(itemTemplateId).LocalizedName();
-        }
+            float value = GetStat(ammo, stat);
+            string text = stat == StatAmmoType.VelocitySpeed ? $"{value} {"m/s".Localized()}" : $"{value}";
+            if (stat != selectedStat)
+                return $"<color=#ADB8BC> [{text}]</color>";
+            if (!settings.ColorGradient.Value)
+                return $" [{text}]";
 
-        private static string GetColorGradient(float t)
-        {
-            Color colorBest = SettingsModel.Instance.ColorGradientBest.Value;
-            Color colorWorst = SettingsModel.Instance.ColorGradientWorst.Value;
-                    
-            Color finalColor = Color.Lerp(colorWorst, colorBest, t);
-            Color32 c32 = finalColor;
-
-            return $"#{c32.r:X2}{c32.g:X2}{c32.b:X2}";
-        }
-
-        private static string GetWrapText()
-        {
-            return SettingsModel.Instance.IsWrapText.Value ? "\n" : "";
+            float ratio = max == min ? 1f : (value - min) / (max - min);
+            Color32 color = Color.Lerp(settings.ColorGradientWorst.Value, settings.ColorGradientBest.Value, ratio);
+            return $" <color=#{color.r:X2}{color.g:X2}{color.b:X2}>[{text}]</color>";
         }
     }
 }

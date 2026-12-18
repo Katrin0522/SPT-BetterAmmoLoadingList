@@ -1,6 +1,5 @@
 ﻿using BepInEx.Configuration;
 using BetterAmmoLoadingList.Enums;
-using BetterAmmoLoadingList.Utils;
 using UnityEngine;
 
 namespace BetterAmmoLoadingList.Models
@@ -90,10 +89,10 @@ namespace BetterAmmoLoadingList.Models
 					}));
 			
 			ShowAllStats = configFile.Bind(
-				"2. EXPERIMENTAL SETTINGS",
+				"1. Settings",
 				"Show All Stats",
 				false,
-				new ConfigDescription("[EXPERIMENTAL] Show all stats in list, them will be sorted by selected stat type, selected type will be colored, other non color",
+				new ConfigDescription("Show all stats in list, them will be sorted by selected stat type, selected type will be colored, other non color",
 					null, 
 					new ConfigurationManagerAttributes
 					{
@@ -101,10 +100,10 @@ namespace BetterAmmoLoadingList.Models
 					}));
 			
 			IsWrapText = configFile.Bind(
-				"2. EXPERIMENTAL SETTINGS",
+				"1. Settings",
 				"Warp Text Stats",
 				false,
-				new ConfigDescription("[EXPERIMENTAL] When this setting is enabled, the ammunition stats will wrap to the following line",
+				new ConfigDescription("When this setting is enabled, the ammunition stats will wrap to the following line",
 					null, 
 					new ConfigurationManagerAttributes
 					{

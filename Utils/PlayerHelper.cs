@@ -1,7 +1,7 @@
 ﻿using Comfort.Common;
 using EFT;
 using EFT.UI;
-using SPT.Reflection.Utils;
+using SPTushonka.Reflection.Utils;
 
 namespace BetterAmmoLoadingList.Utils
 {
@@ -13,7 +13,7 @@ namespace BetterAmmoLoadingList.Utils
     
         public static IEftSession GetSession(bool throwIfNull = false)
         {
-            var session = ClientAppUtils.GetClientApp().Session;
+            var session = ClientAppUtils.GetClientApp()?.Session;
 
             if (throwIfNull && session is null)
             {
